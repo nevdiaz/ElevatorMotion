@@ -5,6 +5,7 @@ import assembly.CabinAssembly;
 import assembly.CabinRunner;
 import bus.BusCodes;
 import bus.BusSource;
+import commandcenter.CommandCenterView;
 import gui.CabinView;
 import harness.EveryTwoHarness;
 import harness.LeverStopHarness;
@@ -106,11 +107,12 @@ public class Main extends Application {
         );
 
         elevators.startDoors();
+        CommandCenterView commandCenterView = new CommandCenterView();
 
         IntegratedDisplay display = new IntegratedDisplay(
                 elevators,
                 passengerPanels,
-                new VBox()
+                commandCenterView.getRoot()
         );
 
         display.show(primaryStage);
