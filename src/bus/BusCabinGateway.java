@@ -25,7 +25,7 @@ public class BusCabinGateway {
     private final BusMessageDispatcher bus;
     private final int elevator;
     private final ArrayDeque<Integer> pendingFloors = new ArrayDeque<>();
-    private int lastFault = 0;          //0 = nothing announced
+    private boolean lastFault = false;  //false = no fault announced
     private int lastAlignment = -1;     //-1 = nothing announced yet
     private int lastStatus = -1;          //-1 = nothing announced yet
     private long lastStatusTime = 0;       //System.nanoTime() of the last CABIN_STATUS
@@ -59,7 +59,7 @@ public class BusCabinGateway {
 
     /** Empty the bus into the waiting queue */
     private void readCalls() {
-        boolean lockedOut = currentFault() != 0;
+        boolean lockedOut = limitTripped();
         if (lockedOut) {
             pendingFloors.clear();       //a tripped car cannot serve calls
         }
@@ -90,9 +90,9 @@ public class BusCabinGateway {
 
     /** Send on the bus only what has changed */
     private void publishChanges() {
-        int fault = currentFault();
+        boolean fault = limitTripped();
         if (fault != lastFault) {
-            bus.publish(Message.ofPayload(BusCodes.CAR_FAULT, elevator, fault));
+            bus.publish(Message.carFault(elevator, fault));
             lastFault = fault;
         }
 
@@ -110,7 +110,7 @@ public class BusCabinGateway {
         }
 
         //CABIN_STATUS: sent when it changes, and repeated every STATUS_REPEAT_NANOS so a listener can tell a live car from a silent one.
-        //Moving (or leveling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
+        //Moving (or levelling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
         boolean travelling = motion.isMoving() || trip.isTripActive();
         int floor = 0;
         int direction = BusCodes.DIR_IDLE;
@@ -147,17 +147,11 @@ public class BusCabinGateway {
     }
 
     /**
-     * Returns the current elevator fault code, or zero when no fault is active.
+     * Reports whether either safety lever is tripped, which is the car's one fault.
      *
-     * @return the resulting integer value
+     * @return true when the top or the bottom lever has been hit
      */
-    private int currentFault() {
-        if (motion.isTopLimitTripped()) {
-            return BusCodes.FAULT_TOP_LIMIT;
-        }
-        if (motion.isBottomLimitTripped()) {
-            return BusCodes.FAULT_BOTTOM_LIMIT;
-        }
-        return 0;
+    private boolean limitTripped() {
+        return motion.isTopLimitTripped() || motion.isBottomLimitTripped();
     }
 }
