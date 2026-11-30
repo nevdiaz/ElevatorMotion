@@ -22,7 +22,16 @@ Each car opens its own connection to the bus. Use the IP address of the bus mach
 
 In the default demo mode the cars drive themselves, so no calls come over the bus. To see calls arrive over the bus, use one of the harness modes below.
 
-### Using Team05's command center
+### Running with the Virtual Router (final integration)
+
+Every team runs its own Software Bus inside its own program, and Team03's Virtual Router passes messages between the buses. To run our cars that way:
+
+1. Start the router: run `VirtualRouter.VRMain` (port 5555), or use the one the bus team runs.
+2. Run `Main` with the program argument `--router=routerHost:5555` (for example `--router=localhost:5555`).
+
+`Main` then starts our own bus inside the program (port 6000, or `--local-port=N`) and links it to the router. All four cars connect to that bus, so calls from the other teams arrive and our status goes out to them. `--router` and `--bus` cannot be used together.
+
+### Using Team 5's command center
 
 Team 5's command center shows the four cars on a panel. Start three programs, in this order:
 
@@ -55,7 +64,7 @@ Every class in `src/checks` has its own `main` and prints how many checks ran an
 - `MotionEngineCheck`, `TripChecks`, `NudgeHarnessChecks`: physics and trip control
 - `BusMessageChecks`, `BusCodesChecks`, `BusStandInChecks`, `BusCabinGatewayChecks`: the bus layer
 - `ThreadedCarsChecks`, `CabinAssemblyChecks`: four cars on one bus, one thread each
-- `SocketBusChecks`, `BusSourceChecks`: the real bus (these start Team03's server on ports 6100 and 6101, so stop any bus already using those ports)
+- `SocketBusChecks`, `BusSourceChecks`, `RouterBusChecks`: the real bus and the router (these start servers on ports 6100 to 6104, so stop any program already using those ports)
 
 ## How the simulation works
 
@@ -78,7 +87,7 @@ Defaults: 10 floors, 14 ft per floor, acceleration and braking 2 ft/s², cruise 
 | `harness` | Test scenarios that play the command center |
 | `checks` | Automated checks |
 | `gui` | JavaFX views; they only read the car through the API |
-| `SoftwareBus`, `Utilities` | Team03's bus code, copied unchanged |
+| `SoftwareBus`, `Utilities`, `VirtualRouter` | Team03's bus and router code, copied unchanged |
 | `commandcenter`, `integration` | Team 5's command center (only `FLOORS` changed from 5 to 10) |
 
 Threading: each car runs on its own thread and is the only writer to its own state. The GUI reads immutable snapshots.
@@ -92,10 +101,10 @@ We follow Team03's approved message catalog (`Utilities/Topics.java`). The subto
 | Receive | `CABIN_CALL` (6), `GOTO` (15), `SERVICE` (16) | P1 = floor to go to (we have no doors, so all three act the same) |
 | Send | `CABIN_STATUS` (3) | On every change and repeated about once a second. Stopped and level: P1 = 1, P2 = floor, P3 = 0 (idle). Moving: P1 = 0, P2 = nearest floor, P3 = 1 up or 2 down |
 | Send | `ALIGN` (9) | When the shaft-end sensors change: P1 = 0 none, 1 bottom (floor 1), 2 top (floor 10) |
-| Send | `CAR_FAULT` (20) | Our own message, not in the catalog: P1 = 1 top lever hit, 2 bottom lever hit |
+| Send | `CAR_FAULT` (19) | P1 = 1 when a safety lever is hit (top or bottom; the `ALIGN` message shows which end) |
 
 Not handled yet: `FIRE`, `ELEVATOR_COMMAND`, `MOTOR_COMMAND` and the door topics.
 
 ## Credits
 
-`SoftwareBus` and `Utilities` come from Team03's repository and are used as is. `commandcenter` and `integration` come from Team05's repository.
+`SoftwareBus`, `Utilities` and `VirtualRouter` come from Team03's repository and are used as is. `commandcenter` and `integration` come from Team 5's repository.
