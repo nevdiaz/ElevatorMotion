@@ -98,4 +98,4 @@ Not handled yet: `FIRE`, `ELEVATOR_COMMAND`, `MOTOR_COMMAND` and the door topics
 
 ## Credits
 
-`SoftwareBus` and `Utilities` come from Team03's repository and are used as is. `commandcenter` and `integration` come from Team 5's repository.
+`SoftwareBus` and `Utilities` come from Team03's repository and are used as is. `commandcenter` and `integration` come from Team05's repository.
