@@ -29,6 +29,7 @@ public class BusCabinGatewayChecks {
         otherElevatorChecks();
         constructorChecks();
         faultChecks();
+        fireChecks();
 
         System.out.println(checksRun + " checks run, " + checksFailed + " failed");
         if (checksFailed > 0) {
@@ -57,6 +58,7 @@ public class BusCabinGatewayChecks {
             monitor.subscribe(BusCodes.CABIN_STATUS, BusCodes.ELEVATOR_1);
             monitor.subscribe(BusCodes.ALIGN, BusCodes.ELEVATOR_1);
             monitor.subscribe(BusCodes.CAR_FAULT, BusCodes.ELEVATOR_1);
+            monitor.subscribe(BusCodes.DOOR_COMMAND, BusCodes.ELEVATOR_1);
             gateway = new BusCabinGateway(engine, trip, bus.connect(), BusCodes.ELEVATOR_1);
         }
 
@@ -303,6 +305,71 @@ public class BusCabinGatewayChecks {
     /**
      * Checks publication of elevator fault messages.
      */
+    private static void fireChecks() {
+        //Fire while the car is parked at floor 5
+        Rig rig = new Rig();
+        rig.run(1);
+        rig.clear();
+        rig.call(BusCodes.ELEVATOR_1, 5);
+        rig.run(2000);
+        check(rig.engine.isFloorAligned(5), "fire setup: the car is at floor 5");
+        rig.firstBytes(BusCodes.DOOR_COMMAND);
+        rig.statuses();
+
+        rig.send(BusCodes.FIRE, BusCodes.ALL, 1);
+        rig.run(3000);
+        check(rig.engine.isFloorAligned(1), "a fire takes the car down to floor 1");
+        check(rig.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(1)), "the doors are told to open once, at floor 1");
+        check(rig.stoppedStatuses().contains(stoppedAt(1)), "the car reports stopped at floor 1");
+
+        rig.call(BusCodes.ELEVATOR_1, 7);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(1), "calls are ignored during a fire");
+
+        rig.send(BusCodes.FIRE, BusCodes.ALL, 0);
+        rig.run(100);
+        check(rig.engine.isFloorAligned(1) && rig.firstBytes(BusCodes.DOOR_COMMAND).isEmpty(),
+                "a fire reset does not close the doors or release the car");
+        rig.call(BusCodes.ELEVATOR_1, 7);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(1), "calls are still ignored after a fire reset");
+
+        rig.send(BusCodes.KEY, BusCodes.ELEVATOR_1, 1);
+        rig.run(5);
+        check(rig.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(0)), "turning the key tells the doors to close");
+        rig.call(BusCodes.ELEVATOR_1, 3);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(3), "after the key the car serves calls again");
+
+        //A key turned when there is no fire changes nothing
+        Rig quiet = new Rig();
+        quiet.run(1);
+        quiet.clear();
+        quiet.send(BusCodes.KEY, BusCodes.ELEVATOR_1, 1);
+        quiet.run(5);
+        check(quiet.firstBytes(BusCodes.DOOR_COMMAND).isEmpty(), "a key without a fire sends no door command");
+
+        //Fire while the car is travelling: the trip is finished, then the car goes to floor 1
+        Rig moving = new Rig();
+        moving.run(1);
+        moving.clear();
+        moving.call(BusCodes.ELEVATOR_1, 9);
+        moving.run(100);
+        check(moving.engine.isMoving(), "fire setup: the car is travelling");
+        moving.send(BusCodes.FIRE, BusCodes.ALL, 1);
+        moving.run(6000);
+        check(moving.engine.isFloorAligned(1), "a fire during a trip still ends at floor 1");
+        check(moving.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(1)), "the doors open once after the trip");
+
+        //Fire while already at floor 1: the doors open at once
+        Rig home = new Rig();
+        home.run(1);
+        home.clear();
+        home.send(BusCodes.FIRE, BusCodes.ALL, 1);
+        home.run(5);
+        check(home.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(1)), "a fire at floor 1 opens the doors straight away");
+    }
+
     private static void faultChecks() {
         Rig rig = new Rig();
         rig.run(1);

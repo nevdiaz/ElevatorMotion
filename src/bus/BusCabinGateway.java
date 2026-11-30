@@ -25,6 +25,8 @@ public class BusCabinGateway {
     private final BusMessageDispatcher bus;
     private final int elevator;
     private final ArrayDeque<Integer> pendingFloors = new ArrayDeque<>();
+    private boolean fireMode = false;   //true from a fire alert until the key is turned
+    private boolean fireDoorsOpen = false;  //true once we have told the doors to open at floor 1 during a fire
     private boolean lastFault = false;  //false = no fault announced
     private int lastAlignment = -1;     //-1 = nothing announced yet
     private int lastStatus = -1;          //-1 = nothing announced yet
@@ -55,13 +57,65 @@ public class BusCabinGateway {
         for (int topic : CALL_TOPICS) {
             bus.subscribe(topic, elevator);
         }
+        bus.subscribe(BusCodes.FIRE, BusCodes.ALL);     //building-wide, subtopic 0
+        bus.subscribe(BusCodes.KEY, elevator);
+    }
+
+    /**
+     * Reads FIRE and KEY messages. A fire alert (FIRE with P1 = 1) starts fire mode. A FIRE reset (P1 = 0) does not
+     * end it: the cars stay at floor 1 with the doors open until the fireman's key is turned (KEY with P1 = 1) for this elevator.
+     * A key turned when there is no fire does nothing.
+     */
+    private void readFireAndKey() {
+        Optional<Message> fire = bus.get(BusCodes.FIRE, BusCodes.ALL);
+        while (fire.isPresent()) {
+            if (fire.get().payload(1) == 1) {
+                if (!fireMode) {
+                    System.out.println("Elevator " + elevator + ": fire alert, going to floor 1");
+                }
+                fireMode = true;
+                pendingFloors.clear();      //the waiting calls are dropped
+            }
+            fire = bus.get(BusCodes.FIRE, BusCodes.ALL);
+        }
+        Optional<Message> key = bus.get(BusCodes.KEY, elevator);
+        while (key.isPresent()) {
+            if (fireMode && key.get().payload(1) == 1) {
+                fireMode = false;
+                System.out.println("Elevator " + elevator + ": key turned, back in service");
+                if (fireDoorsOpen) {
+                    bus.publish(Message.doorCommand(elevator, false));      //all clear: let the doors close again
+                    fireDoorsOpen = false;
+                }
+            }
+            key = bus.get(BusCodes.KEY, elevator);
+        }
+    }
+
+    /**
+     * During a fire, takes the car to floor 1 and opens the doors there. A trip already under way is finished first,
+     * because the car cannot turn around between floors. Does nothing when no fire is active or a safety lever has locked the car out.
+     */
+    private void driveFire() {
+        if (!fireMode || limitTripped() || trip.isTripActive() || motion.isMoving()) {
+            return;
+        }
+        if (motion.isFloorAligned(1)) {
+            if (!fireDoorsOpen) {
+                bus.publish(Message.doorCommand(elevator, true));       //the doors stay open until the key is turned
+                System.out.println("Elevator " + elevator + ": at floor 1, doors open until the key is turned");
+                fireDoorsOpen = true;
+            }
+        } else {
+            trip.goToFloor(1);
+        }
     }
 
     /** Empty the bus into the waiting queue */
     private void readCalls() {
-        boolean lockedOut = limitTripped();
+        boolean lockedOut = limitTripped() || fireMode;     //a tripped car, or a car in a fire, does not serve calls
         if (lockedOut) {
-            pendingFloors.clear();       //a tripped car cannot serve calls
+            pendingFloors.clear();
         }
 
         //Calls from different topics are read one topic after the other, not in the order they were sent
@@ -110,11 +164,11 @@ public class BusCabinGateway {
         }
 
         //CABIN_STATUS: sent when it changes, and repeated every STATUS_REPEAT_NANOS so a listener can tell a live car from a silent one.
-        //Moving (or leveling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
-        boolean traveling = motion.isMoving() || trip.isTripActive();
+        //Moving (or levelling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
+        boolean travelling = motion.isMoving() || trip.isTripActive();
         int floor = 0;
         int direction = BusCodes.DIR_IDLE;
-        if (traveling) {
+        if (travelling) {
             int nearest = (int) Math.round(motion.getPosition() / MotionEngine.FLOOR_HEIGHT) + 1;
             floor = Math.max(1, Math.min(MotionEngine.FLOORS, nearest));
             direction = motion.getDirection() == Direction.Up ? BusCodes.DIR_UP : BusCodes.DIR_DOWN;
@@ -129,10 +183,10 @@ public class BusCabinGateway {
         if (floor == 0) {
             return;
         }
-        int status = (traveling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
+        int status = (travelling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
         long now = System.nanoTime();
         if (status != lastStatus || now - lastStatusTime >= STATUS_REPEAT_NANOS) {
-            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, traveling ? 0 : 1, floor, direction));
+            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, travelling ? 0 : 1, floor, direction));
             lastStatus = status;
             lastStatusTime = now;
         }
@@ -140,9 +194,11 @@ public class BusCabinGateway {
 
     /** Updates the component for the current simulation step.*/
     public void update() {
+        readFireAndKey();
         readCalls();
         publishChanges(); //report the car's state first so a finished trip shows as stopped
         startNextCall(); //only then start the next queued call
+        driveFire();      //in a fire: floor 1, doors open
 
     }
 
