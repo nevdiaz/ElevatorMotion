@@ -1,5 +1,9 @@
 package bus;
 
+import SoftwareBus.MessageBus;
+import SoftwareBus.RouterLink;
+import SoftwareBus.SoftwareBusServer;
+
 import java.io.IOException;
 import java.net.ConnectException;
 import java.util.ArrayList;
@@ -15,11 +19,16 @@ import java.util.List;
 public class BusSource implements AutoCloseable {
 
     private static final String OPTION = "--bus=";
+    private static final String ROUTER_OPTION = "--router=";
+    private static final String LOCAL_PORT_OPTION = "--local-port=";
+    private static final int DEFAULT_LOCAL_PORT = 6000;     //Team03's README: "your program's bus" is on 6000
 
     private final String host;                  //null means the stand-in
     private final int port;
     private final BusStandIn standIn;           //null means the real bus
     private final List<SocketBusDispatcher> opened = new ArrayList<>();
+    private String routerText = null;           //set when our own bus is linked to the Virtual Router
+    private volatile IOException localBusFailure = null;    //why our own bus could not start, if it could not
     private int connectAttempts = 50;           //Team03's README suggests about 50 (5 seconds)
 
     /** The in-process stand-in bus. */
@@ -56,6 +65,29 @@ public class BusSource implements AutoCloseable {
      * @throws IllegalArgumentException if an argument or state violates the method’s requirements
      */
     public static BusSource fromArguments(List<String> arguments) {
+        String router = null;
+        int localPort = DEFAULT_LOCAL_PORT;
+        boolean hasBus = false;
+        for (String argument : arguments) {
+            if (argument.startsWith(ROUTER_OPTION)) {
+                router = argument;
+            } else if (argument.startsWith(LOCAL_PORT_OPTION)) {
+                localPort = parsePort(argument.substring(LOCAL_PORT_OPTION.length()), argument);
+            } else if (argument.startsWith(OPTION)) {
+                hasBus = true;
+            }
+        }
+        if (router != null) {
+            if (hasBus) {
+                throw new IllegalArgumentException("use --bus=host:port or --router=host:port, not both");
+            }
+            String value = router.substring(ROUTER_OPTION.length());
+            int colon = value.lastIndexOf(':');
+            if (colon < 1 || colon == value.length() - 1) {
+                throw new IllegalArgumentException("expected --router=host:port, got " + router);
+            }
+            return withRouter(localPort, value.substring(0, colon), parsePort(value.substring(colon + 1), router));
+        }
         for (String argument : arguments) {
             if (argument.startsWith(OPTION)) {
                 String value = argument.substring(OPTION.length());
@@ -70,6 +102,56 @@ public class BusSource implements AutoCloseable {
             return realBus(arguments.get(0), arguments.get(1), arguments.get(0) + " " + arguments.get(1));
         }
         return new BusSource();
+    }
+
+    /**
+     * Reads a TCP port number.
+     *
+     * @param text the port as text
+     * @param whole original argument text used in an error message
+     * @return the port number
+     * @throws IllegalArgumentException if the text is not a port number from 1 to 65535
+     */
+    private static int parsePort(String text, String whole) {
+        try {
+            int port = Integer.parseInt(text);
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException("the port must be 1 to 65535: " + whole);
+            }
+            return port;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("the port must be a number: " + whole);
+        }
+    }
+
+    /**
+     * Starts our own Software Bus inside this program, linked to the Virtual Router, and returns a source
+     * whose connections go to that bus. This is how the final integration runs: every team has its own bus, and
+     * the router passes messages between them. The bus has no stop method, so it runs until the program exits.
+     *
+     * @param localPort port that our own bus listens on
+     * @param routerHost host name or IP address of the Virtual Router
+     * @param routerPort TCP port of the Virtual Router (5555 unless it was started with another)
+     * @return a source connected to our own bus
+     */
+    public static BusSource withRouter(int localPort, String routerHost, int routerPort) {
+        BusSource source = new BusSource("localhost", localPort);
+        source.routerText = routerHost + ":" + routerPort;
+        MessageBus localBus = new MessageBus();
+        Thread link = new Thread(new RouterLink(localBus, routerHost, routerPort), "router-link");
+        link.setDaemon(true);
+        link.start();
+        Thread server = new Thread(() -> {
+            try {
+                new SoftwareBusServer(localPort, localBus).start();
+            } catch (IOException e) {
+                source.localBusFailure = e;
+                System.err.println("Our Software Bus on port " + localPort + " stopped: " + e);
+            }
+        }, "software-bus");
+        server.setDaemon(true);
+        server.start();
+        return source;
     }
 
     /**
@@ -114,6 +196,9 @@ public class BusSource implements AutoCloseable {
      * @return the resulting text
      */
     public String describe() {
+        if (routerText != null) {
+            return "our own Software Bus on port " + port + ", linked to the Virtual Router at " + routerText;
+        }
         return isRealBus() ? "Team03's Software Bus at " + host + ":" + port : "in-process stand-in";
     }
 
@@ -125,6 +210,10 @@ public class BusSource implements AutoCloseable {
     public synchronized BusMessageDispatcher open() throws IOException {
         if (standIn != null) {
             return standIn.connect();
+        }
+        if (localBusFailure != null) {
+            throw new IOException("Our own Software Bus could not start on port " + port
+                    + " (is another program using it?)", localBusFailure);
         }
         try {
             SocketBusDispatcher connection = SocketBusDispatcher.connect(host, port, connectAttempts);
