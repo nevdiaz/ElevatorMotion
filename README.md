@@ -22,7 +22,7 @@ Each car opens its own connection to the bus. Use the IP address of the bus mach
 
 In the default demo mode the cars drive themselves, so no calls come over the bus. To see calls arrive over the bus, use one of the harness modes below.
 
-### Using Team 5's command center
+### Using Team05's command center
 
 Team 5's command center shows the four cars on a panel. Start three programs, in this order:
 
