@@ -22,6 +22,16 @@ Each car opens its own connection to the bus. Use the IP address of the bus mach
 
 In the default demo mode the cars drive themselves, so no calls come over the bus. To see calls arrive over the bus, use one of the harness modes below.
 
+### Using Team 5's command center
+
+Team 5's command center shows the four cars on a panel. Start three programs, in this order:
+
+1. `SoftwareBus.SBMain` with the program argument `6000`.
+2. `commandcenter.Main` with the program arguments `--connect localhost 6000`.
+3. `Main` with the program argument `--bus=localhost:6000`, in one of the harness modes below so calls reach the cars.
+
+The panel's stylesheet is in `resources/commandcenter/`. The fire, service and door controls on the panel do nothing yet, because our cars do not handle those messages.
+
 ### Modes
 
 Change the `MODE` constant at the top of `Main` and run again.
@@ -69,6 +79,7 @@ Defaults: 10 floors, 14 ft per floor, acceleration and braking 2 ft/s², cruise 
 | `checks` | Automated checks |
 | `gui` | JavaFX views; they only read the car through the API |
 | `SoftwareBus`, `Utilities` | Team03's bus code, copied unchanged |
+| `commandcenter`, `integration` | Team 5's command center (only `FLOORS` changed from 5 to 10) |
 
 Threading: each car runs on its own thread and is the only writer to its own state. The GUI reads immutable snapshots.
 
@@ -79,7 +90,7 @@ We follow Team03's approved message catalog (`Utilities/Topics.java`). The subto
 | Direction | Topic | Meaning |
 |---|---|---|
 | Receive | `CABIN_CALL` (6), `GOTO` (15), `SERVICE` (16) | P1 = floor to go to (we have no doors, so all three act the same) |
-| Send | `CABIN_STATUS` (3) | Only when the car has stopped and is level: P1 = 1, P2 = floor, P3 = 0 (idle) |
+| Send | `CABIN_STATUS` (3) | On every change and repeated about once a second. Stopped and level: P1 = 1, P2 = floor, P3 = 0 (idle). Moving: P1 = 0, P2 = nearest floor, P3 = 1 up or 2 down |
 | Send | `ALIGN` (9) | When the shaft-end sensors change: P1 = 0 none, 1 bottom (floor 1), 2 top (floor 10) |
 | Send | `CAR_FAULT` (20) | Our own message, not in the catalog: P1 = 1 top lever hit, 2 bottom lever hit |
 
@@ -87,4 +98,4 @@ Not handled yet: `FIRE`, `ELEVATOR_COMMAND`, `MOTOR_COMMAND` and the door topics
 
 ## Credits
 
-`SoftwareBus` and `Utilities` come from Team03's repository and are used as is.
+`SoftwareBus` and `Utilities` come from Team03's repository and are used as is. `commandcenter` and `integration` come from Team 5's repository.
