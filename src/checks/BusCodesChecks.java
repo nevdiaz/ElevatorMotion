@@ -25,8 +25,9 @@ public class BusCodesChecks {
         check(BusCodes.KEY == 14 && BusCodes.GOTO == 15 && BusCodes.SERVICE == 16, "topics 14 to 16 match the catalog");
         check(BusCodes.CLEAR_REQUEST == 17 && BusCodes.CLEAR_BUTTONS == 18, "topics 17 and 18 match the catalog");
 
-        //Our own fault topic must not reuse a catalog topic
-        check(BusCodes.CAR_FAULT > BusCodes.CLEAR_BUTTONS, "CAR_FAULT is after the last catalog topic");
+        //CAR_FAULT was added to Team03's catalog after topic 18
+        check(BusCodes.CAR_FAULT == 19, "topic 19 matches the catalog (CAR_FAULT)");
+        check(BusCodes.CAR_FAULT > BusCodes.CLEAR_BUTTONS, "CAR_FAULT is after the last older catalog topic");
 
         //Commands
         check(BusCodes.REGISTER == 0xF0 && BusCodes.SUBSCRIBE == 0xF1 && BusCodes.UNSUBSCRIBE == 0xF2

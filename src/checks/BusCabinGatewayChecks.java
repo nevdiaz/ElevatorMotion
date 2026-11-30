@@ -311,7 +311,7 @@ public class BusCabinGatewayChecks {
         rig.engine.startMotor(Direction.Up);      //runaway: no trip, so nothing brakes
         rig.run(1000);
         check(rig.engine.isTopLimitTripped(), "the runaway car trips the top lever");
-        check(rig.firstBytes(BusCodes.CAR_FAULT).equals(List.of(BusCodes.FAULT_TOP_LIMIT)),
+        check(rig.firstBytes(BusCodes.CAR_FAULT).equals(List.of(BusCodes.FAULT)),
                 "the top lever fault is announced once, with the fault code in payload byte 1");
         check(rig.stoppedStatuses().isEmpty(), "a car stopped at a lever has no floor, so no stopped status is published");
 
@@ -327,7 +327,7 @@ public class BusCabinGatewayChecks {
         low.engine.startMotor(Direction.Down);
         low.run(200);
         check(low.engine.isBottomLimitTripped(), "the runaway car trips the bottom lever");
-        check(low.firstBytes(BusCodes.CAR_FAULT).equals(List.of(BusCodes.FAULT_BOTTOM_LIMIT)),
+        check(low.firstBytes(BusCodes.CAR_FAULT).equals(List.of(BusCodes.FAULT)),
                 "the bottom lever fault is announced once");
     }
 

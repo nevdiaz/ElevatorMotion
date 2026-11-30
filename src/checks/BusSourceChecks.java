@@ -55,6 +55,14 @@ public class BusSourceChecks {
         checkRejects(() -> BusSource.fromArguments(List.of("--bus=localhost:abc")), "port that is not a number rejected");
         checkRejects(() -> BusSource.fromArguments(List.of("--bus=localhost:0")), "port 0 rejected");
         checkRejects(() -> BusSource.fromArguments(List.of("--bus=localhost:70000")), "port 70000 rejected");
+
+        //--router starts our own bus; these checks only read the arguments, so they use no port (the bus is not started here)
+        checkRejects(() -> BusSource.fromArguments(List.of("--router=localhost")), "--router with no port rejected");
+        checkRejects(() -> BusSource.fromArguments(List.of("--router=:5555")), "--router with no host rejected");
+        checkRejects(() -> BusSource.fromArguments(List.of("--router=localhost:abc")), "--router with a port that is not a number rejected");
+        checkRejects(() -> BusSource.fromArguments(List.of("--router=localhost:5555", "--bus=localhost:6000")),
+                "--router and --bus together rejected");
+        checkRejects(() -> BusSource.fromArguments(List.of("--router=localhost:5555", "--local-port=0")), "local port 0 rejected");
     }
 
     /**

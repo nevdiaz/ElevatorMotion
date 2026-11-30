@@ -17,8 +17,8 @@ public class LeverStopHarnessChecks {
     private static int checksFailed = 0;
 
     public static void main(String[] args) {
-        play(Direction.Up, BusCodes.FAULT_TOP_LIMIT, "top lever");
-        play(Direction.Down, BusCodes.FAULT_BOTTOM_LIMIT, "bottom lever");
+        play(Direction.Up, "top lever");
+        play(Direction.Down, "bottom lever");
 
         System.out.println(checksRun + " checks run, " + checksFailed + " failed");
         if (checksFailed > 0) {
@@ -30,10 +30,9 @@ public class LeverStopHarnessChecks {
      * Runs the supplied safety-lever scenario and checks its resulting fault.
      *
      * @param runaway direction of runaway travel
-     * @param expectedFault expected elevator fault code
      * @param name display name for this cabin or component
      */
-    private static void play(Direction runaway, int expectedFault, String name) {
+    private static void play(Direction runaway, String name) {
         MotionEngine engine = new MotionEngine();
         TripController trip = new TripController(engine);
         BusStandIn bus = new BusStandIn();
@@ -50,8 +49,8 @@ public class LeverStopHarnessChecks {
         }
 
         check(scenario.isFinished(), name + ": the fault reached the bus before the tick limit");
-        check(scenario.getFault() == expectedFault, name + ": fault code " + scenario.getFault());
-        boolean tripped = (expectedFault == BusCodes.FAULT_TOP_LIMIT)
+        check(scenario.getFault() == BusCodes.FAULT, name + ": fault code " + scenario.getFault());
+        boolean tripped = (runaway == Direction.Up)
                 ? engine.isTopLimitTripped() : engine.isBottomLimitTripped();
         check(tripped, name + ": the matching lever is tripped");
         check(engine.isMoving() == false, name + ": the car is frozen");

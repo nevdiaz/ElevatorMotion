@@ -84,12 +84,10 @@ public class LeverStopHarness {
      * @param code fault or status code
      * @return the resulting text
      */
-    private static String describe(long code) {
-        if (code == BusCodes.FAULT_TOP_LIMIT) {
-            return "car hit the lever above floor 10";
-        }
-        if (code == BusCodes.FAULT_BOTTOM_LIMIT) {
-            return "car hit the lever below floor 1";
+    private String describe(long code) {
+        if (code == BusCodes.FAULT) {
+            //The message only says there is a fault; the runaway direction tells us which lever it was
+            return runaway == Direction.Up ? "car hit the lever above floor 10" : "car hit the lever below floor 1";
         }
         return "unknown fault " + code;
     }
