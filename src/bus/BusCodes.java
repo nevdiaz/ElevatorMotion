@@ -62,9 +62,8 @@ public final class BusCodes {
     public static final int FIRST_COMMAND = Protocol.FIRST_COMMAND;
     public static final int MAX_TOPIC = Protocol.FIRST_COMMAND - 1;
 
-    //Our own message, NOT in the catalog. Team03's catalog uses topics 1 to 18, so ours starts after them.
-    //TODO: tell the other teams about topic 20 when we integrate.
-    public static final int CAR_FAULT = 20;         //subtopic = elevator, P1 = fault code
-    public static final int FAULT_TOP_LIMIT = 1;    //cabin hit the lever above floor 10
-    public static final int FAULT_BOTTOM_LIMIT = 2; //cabin hit the lever below floor 1
+    //CAR_FAULT is in Team03's catalog (topic 19): subtopic = elevator, P1 = 1 for a fault, 0 for no fault.
+    //Which end the car hit is not in the message: the ALIGN message shows whether the car is at the top or the bottom.
+    public static final int CAR_FAULT = Topics.CAR_FAULT;
+    public static final int FAULT = 1;              //P1 value: the cabin hit a safety lever (above floor 10 or below floor 1)
 }
