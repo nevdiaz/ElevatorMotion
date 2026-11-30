@@ -110,11 +110,11 @@ public class BusCabinGateway {
         }
 
         //CABIN_STATUS: sent when it changes, and repeated every STATUS_REPEAT_NANOS so a listener can tell a live car from a silent one.
-        //Moving (or levelling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
-        boolean travelling = motion.isMoving() || trip.isTripActive();
+        //Moving (or leveling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
+        boolean traveling = motion.isMoving() || trip.isTripActive();
         int floor = 0;
         int direction = BusCodes.DIR_IDLE;
-        if (travelling) {
+        if (traveling) {
             int nearest = (int) Math.round(motion.getPosition() / MotionEngine.FLOOR_HEIGHT) + 1;
             floor = Math.max(1, Math.min(MotionEngine.FLOORS, nearest));
             direction = motion.getDirection() == Direction.Up ? BusCodes.DIR_UP : BusCodes.DIR_DOWN;
@@ -129,10 +129,10 @@ public class BusCabinGateway {
         if (floor == 0) {
             return;
         }
-        int status = (travelling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
+        int status = (traveling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
         long now = System.nanoTime();
         if (status != lastStatus || now - lastStatusTime >= STATUS_REPEAT_NANOS) {
-            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, travelling ? 0 : 1, floor, direction));
+            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, traveling ? 0 : 1, floor, direction));
             lastStatus = status;
             lastStatusTime = now;
         }
