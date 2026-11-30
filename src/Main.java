@@ -20,6 +20,7 @@ import sim.MotionEngine;
 import java.util.ArrayList;
 import java.util.List;
 import bus.BusSource;
+import integration.PassengerPanels;
 
 public class Main extends Application {
 
@@ -48,6 +49,10 @@ public class Main extends Application {
             views.add(new CabinView("Elevator " + n, car.engine(), car.trip()::getNudgingFloor, spec));
         }
         CabinAssembly car1 = cars.get(0);   //the scenarios drive elevator 1
+
+        // Team 02 Passenger Panels
+        PassengerPanels passengerPanels = new PassengerPanels();
+        passengerPanels.connect(bus.open());
 
         Scene scene = new Scene(root);
         primaryStage.setScene(scene);

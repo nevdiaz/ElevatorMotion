@@ -3,7 +3,7 @@ package integration;
 import T02ButtonPanels.java.Panel.Direction;
 import T02ButtonPanels.java.Panel.ElevatorPanel.ElevatorPanel;
 import T02ButtonPanels.java.Panel.FloorPanel.FloorPanel;
-import bus.SocketBusDispatcher;
+import bus.BusMessageDispatcher;
 import Utilities.Message;
 import Utilities.Topics;
 import javafx.animation.KeyFrame;
@@ -11,7 +11,6 @@ import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.util.Duration;
 
-import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -50,8 +49,9 @@ public final class PassengerPanels {
     private final FloorPanel[] floorPanels = new FloorPanel[FLOORS + 1];     // index 1..10
     private final boolean[][] buttonWasLit = new boolean[CARS + 1][FLOORS + 1];
     private boolean applyingBusFire = false;    // true while FIRE from the bus updates the alarm lights
-    private SocketBusDispatcher bus;
+    private BusMessageDispatcher bus;
     private ScheduledExecutorService poller;
+    private Timeline watchButtons;
 
     /** Builds the panels. Call on the JavaFX thread. */
     public PassengerPanels() {
@@ -80,7 +80,7 @@ public final class PassengerPanels {
         }
 
         // TODO(t2-floor-hook): watch the floor buttons, because ElevatorPanel cannot tell us about a press.
-        Timeline watchButtons = new Timeline(new KeyFrame(Duration.millis(100), e -> publishNewButtonPresses()));
+        watchButtons = new Timeline(new KeyFrame(Duration.millis(100), e -> publishNewButtonPresses()));
         watchButtons.setCycleCount(Timeline.INDEFINITE);
         watchButtons.play();
     }
@@ -90,21 +90,38 @@ public final class PassengerPanels {
     public FloorPanel floorPanel(int floor) { return floorPanels[floor]; }
 
     /** Connects to the bus at host:port and starts following it. */
-    public void connect(String host, int port) throws IOException {
-        bus = SocketBusDispatcher.connect(host, port, 50);
-        bus.register();
-        for (int topic : TOPICS) bus.subscribe(topic, Topics.ALL);
+    public void connect(BusMessageDispatcher connection) {
+
+        bus = connection;
+
+        // Subscribe to all messages needed by the passenger panels
+        for (int topic : TOPICS) {
+            bus.subscribe(topic, Topics.ALL);
+        }
+
         poller = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "panels-bus");
             t.setDaemon(true);
             return t;
         });
-        poller.scheduleWithFixedDelay(this::poll, 0, 20, TimeUnit.MILLISECONDS);
+
+        poller.scheduleWithFixedDelay(
+                this::poll,
+                0,
+                20,
+                TimeUnit.MILLISECONDS
+        );
     }
 
     public void stop() {
-        if (poller != null) poller.shutdownNow();
-        if (bus != null) bus.close();
+
+        if (watchButtons != null) {
+            watchButtons.stop();
+        }
+
+        if (poller != null) {
+            poller.shutdownNow();
+        }
     }
 
     private void publish(Message m) {
