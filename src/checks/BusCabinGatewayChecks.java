@@ -103,6 +103,22 @@ public class BusCabinGatewayChecks {
         }
 
         /**
+         * Takes every CABIN_STATUS queued and keeps only the stopped ones. A repeat of the same status
+         * (the heartbeat) counts once, so this lists the stops, not the repeats.
+         *
+         * @return the stopped statuses, oldest first, without immediate repeats
+         */
+        List<Status> stoppedStatuses() {
+            List<Status> stops = new ArrayList<>();
+            for (Status s : statuses()) {
+                if (s.stopped() == 1 && (stops.isEmpty() || !stops.get(stops.size() - 1).equals(s))) {
+                    stops.add(s);
+                }
+            }
+            return stops;
+        }
+
+        /**
          * Takes every ALIGN or CAR_FAULT message queued, and returns payload byte 1 of each.
          *
          * @param topic topic number
@@ -168,14 +184,26 @@ public class BusCabinGatewayChecks {
         rig.call(BusCodes.ELEVATOR_1, 5);
         rig.run(100);
         check(rig.engine.isMoving(), "the car is travelling after the call");
-        check(rig.statuses().isEmpty(), "no status is published while the car travels");
+        List<Status> travelling = rig.statuses();
+        check(!travelling.isEmpty() && travelling.stream().allMatch(t -> t.stopped() == 0 && t.direction() == BusCodes.DIR_UP),
+                "while the car travels up, every status says not stopped and direction up");
 
         rig.run(2000);
         check(rig.engine.isFloorAligned(5), "a cabin call for floor 5 takes the car to floor 5");
-        check(rig.statuses().equals(List.of(stoppedAt(5))),
+        check(rig.stoppedStatuses().equals(List.of(stoppedAt(5))),
                 "one status is published, stopped at floor 5, and none for the floors it passed");
         check(rig.firstBytes(BusCodes.ALIGN).equals(List.of(BusCodes.ALIGN_NONE)),
                 "the alignment goes to none when the car leaves floor 1 and stays none until it stops at floor 5");
+
+        //The command center calls a car stale after 5 s of silence, so a parked car repeats its status
+        rig.statuses();
+        try {
+            Thread.sleep(1100);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        rig.run(1);
+        check(rig.statuses().equals(List.of(stoppedAt(5))), "a parked car repeats its stopped status after about a second");
     }
 
     /**
@@ -191,7 +219,7 @@ public class BusCabinGatewayChecks {
         rig.call(BusCodes.ELEVATOR_1, 4);
         rig.run(4000);
         check(rig.engine.isFloorAligned(4), "three calls are served and the car ends at floor 4");
-        check(rig.statuses().equals(List.of(stoppedAt(3), stoppedAt(2), stoppedAt(4))),
+        check(rig.stoppedStatuses().equals(List.of(stoppedAt(3), stoppedAt(2), stoppedAt(4))),
                 "calls are served in the order they arrived (3, then 2, then 4), one status each");
     }
 
@@ -206,12 +234,12 @@ public class BusCabinGatewayChecks {
         rig.send(BusCodes.GOTO, BusCodes.ELEVATOR_1, 3);
         rig.run(2000);
         check(rig.engine.isFloorAligned(3), "GOTO takes the car to the floor");
-        check(rig.statuses().equals(List.of(stoppedAt(3))), "GOTO ends with a stopped status at floor 3");
+        check(rig.stoppedStatuses().equals(List.of(stoppedAt(3))), "GOTO ends with a stopped status at floor 3");
 
         rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 2);
         rig.run(2000);
         check(rig.engine.isFloorAligned(2), "SERVICE takes the car to the floor");
-        check(rig.statuses().equals(List.of(stoppedAt(2))), "SERVICE ends with a stopped status at floor 2");
+        check(rig.stoppedStatuses().equals(List.of(stoppedAt(2))), "SERVICE ends with a stopped status at floor 2");
     }
 
     /**
@@ -285,7 +313,7 @@ public class BusCabinGatewayChecks {
         check(rig.engine.isTopLimitTripped(), "the runaway car trips the top lever");
         check(rig.firstBytes(BusCodes.CAR_FAULT).equals(List.of(BusCodes.FAULT_TOP_LIMIT)),
                 "the top lever fault is announced once, with the fault code in payload byte 1");
-        check(rig.statuses().isEmpty(), "a car stopped at a lever has no floor, so no status is published");
+        check(rig.stoppedStatuses().isEmpty(), "a car stopped at a lever has no floor, so no stopped status is published");
 
         rig.call(BusCodes.ELEVATOR_1, 5);
         rig.run(40);

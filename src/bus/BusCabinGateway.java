@@ -1,5 +1,6 @@
 package bus;
 
+import api.Direction;
 import api.MotionControllerAPI;
 import manager.TripController;
 import sim.MotionEngine;
@@ -16,6 +17,9 @@ public class BusCabinGateway {
     //We have no doors, so GOTO (keep doors closed) and SERVICE (open doors) are treated like CABIN_CALL.
     private static final int[] CALL_TOPICS = {BusCodes.CABIN_CALL, BusCodes.GOTO, BusCodes.SERVICE};
 
+    //How often CABIN_STATUS is repeated while nothing changes. The command center calls a car stale after 5 s.
+    private static final long STATUS_REPEAT_NANOS = 1_000_000_000L;
+
     private final MotionControllerAPI motion;
     private final TripController trip;
     private final BusMessageDispatcher bus;
@@ -23,7 +27,8 @@ public class BusCabinGateway {
     private final ArrayDeque<Integer> pendingFloors = new ArrayDeque<>();
     private int lastFault = 0;          //0 = nothing announced
     private int lastAlignment = -1;     //-1 = nothing announced yet
-    private boolean statusAnnounced = false;
+    private int lastStatus = -1;          //-1 = nothing announced yet
+    private long lastStatusTime = 0;       //System.nanoTime() of the last CABIN_STATUS
 
 
     /**
@@ -104,24 +109,32 @@ public class BusCabinGateway {
             lastAlignment = alignment;
         }
 
-        //CABIN_STATUS is only published when the car has stopped, so nothing is sent while it travels or levels.
-        if (motion.isMoving() || trip.isTripActive()) {
-            statusAnnounced = false;
-            return;
-        }
-        if (statusAnnounced) {
-            return;
-        }
+        //CABIN_STATUS: sent when it changes, and repeated every STATUS_REPEAT_NANOS so a listener can tell a live car from a silent one.
+        //Moving (or leveling): stopped = 0, nearest floor, direction of travel. Stopped and level: stopped = 1, the floor, idle.
+        boolean travelling = motion.isMoving() || trip.isTripActive();
         int floor = 0;
-        for (int f = 1; f <= MotionEngine.FLOORS; f++) {
-            if (motion.isFloorAligned(f)) {
-                floor = f;
+        int direction = BusCodes.DIR_IDLE;
+        if (travelling) {
+            int nearest = (int) Math.round(motion.getPosition() / MotionEngine.FLOOR_HEIGHT) + 1;
+            floor = Math.max(1, Math.min(MotionEngine.FLOORS, nearest));
+            direction = motion.getDirection() == Direction.Up ? BusCodes.DIR_UP : BusCodes.DIR_DOWN;
+        } else {
+            for (int f = 1; f <= MotionEngine.FLOORS; f++) {
+                if (motion.isFloorAligned(f)) {
+                    floor = f;
+                }
             }
         }
         //A car stopped between floors (a tripped safety lever) has no floor to report
-        if (floor != 0) {
-            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, 1, floor, BusCodes.DIR_IDLE));
-            statusAnnounced = true;
+        if (floor == 0) {
+            return;
+        }
+        int status = (travelling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
+        long now = System.nanoTime();
+        if (status != lastStatus || now - lastStatusTime >= STATUS_REPEAT_NANOS) {
+            bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, travelling ? 0 : 1, floor, direction));
+            lastStatus = status;
+            lastStatusTime = now;
         }
     }
 
