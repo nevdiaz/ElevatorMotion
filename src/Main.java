@@ -1,18 +1,24 @@
+import Panel.ElevatorPanel.ElevatorPanel;
+import Panel.FloorPanel.FloorPanel;
 import api.Direction;
 import api.ShaftSpec;
 import assembly.CabinAssembly;
 import assembly.CabinRunner;
 import bus.BusCodes;
 import gui.CabinView;
+import bus.*;
 import gui.ElevatorViewController;
 import harness.EveryTwoHarness;
 import harness.LeverStopHarness;
 import harness.NudgeHarness;
 import harness.TopAndBottomHarness;
+import javafx.animation.AnimationTimer;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
 import manager.FloorSequencer;
 import manager.SimulationManager;
@@ -25,8 +31,8 @@ public class Main extends Application {
 
     //Elevator 1 uses the first route, the others use the rest, so every car moves in DEMO mode
     private static final int[][] DEMO_ROUTES = {{2, 10, 4, 1}, {5, 1, 8}, {10, 3}, {7, 2, 9}};
-    private enum Mode {DEMO, ROUTE_HARNESS, TOP_BOTTOM_HARNESS, NUDGE_HARNESS, LEVER_TOP_HARNESS, LEVER_BOTTOM_HARNESS, EVERY_TWO_HARNESS}
-    private static final Mode MODE = Mode.DEMO; //TODO: Change mode to one of the enums to run it
+    private enum Mode {DEMO, ROUTE_HARNESS, TOP_BOTTOM_HARNESS, NUDGE_HARNESS, LEVER_TOP_HARNESS, LEVER_BOTTOM_HARNESS, EVERY_TWO_HARNESS, PANELS}
+    private static final Mode MODE = Mode.PANELS; //TODO: Change mode to one of the enums to run it
 
     @Override
     public void start(Stage primaryStage) throws Exception {
@@ -88,6 +94,17 @@ public class Main extends Application {
             } else if (MODE == Mode.EVERY_TWO_HARNESS) {
                 EveryTwoHarness scenario = new EveryTwoHarness(bus.open());
                 manager1.setBeforeStep(() -> { scenario.update(); gateway1.run(); });
+            } else if (MODE == Mode.PANELS) {
+                //The panels are JavaFX nodes, so they are read on the JavaFX thread and not on a car thread.
+                //Opened before the cars start so the first CABIN_STATUS of each car is not missed.
+                PanelBusGateway panels = openPanels(bus.open());
+                AnimationTimer panelTimer = new AnimationTimer() {
+                    @Override
+                    public void handle(long now) {
+                        panels.update();
+                    }
+                };
+                panelTimer.start();
             }
 
             //One thread per elevator. The demo routes only run in DEMO mode and run on the car's own thread,
@@ -105,6 +122,32 @@ public class Main extends Application {
             });
             runners.forEach(CabinRunner::start);   //start last, after every hook is in place
         }
+    }
+
+    //Opens the car panel and one floor panel per floor, and connects them to the bus
+    private PanelBusGateway openPanels(BusMessageDispatcher connection) {
+        ElevatorPanel carPanel = new ElevatorPanel(BusCodes.ELEVATOR_1);
+        carPanel.updateFloorDisplay(1);
+        carPanel.updateDirDisplay(Panel.Direction.IDLE);
+        Stage carStage = new Stage();
+        carStage.setTitle("Elevator Panel");
+        carStage.setScene(new Scene((Parent) carPanel.getGui(), 260, 640));
+        carStage.show();
+
+        FloorPanel[] floorPanels = new FloorPanel[MotionEngine.FLOORS];
+        TabPane tabs = new TabPane();
+        for (int i = 0; i < floorPanels.length; i++) {
+            floorPanels[i] = new FloorPanel(String.valueOf(i + 1));
+            Tab tab = new Tab("Floor " + (i + 1), floorPanels[i].getGui());
+            tab.setClosable(false);
+            tabs.getTabs().add(tab);
+        }
+        Stage floorStage = new Stage();
+        floorStage.setTitle("Floor Panels");
+        floorStage.setScene(new Scene(tabs, 380, 470));
+        floorStage.show();
+
+        return new PanelBusGateway(connection, carPanel, floorPanels);
     }
 
     public static void main(String[] args) {launch(args);}
