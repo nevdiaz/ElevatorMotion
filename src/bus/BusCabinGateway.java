@@ -199,6 +199,20 @@ public class BusCabinGateway {
     }
 
     /** Send on the bus only what has changed */
+    /**
+     * The direction the car will leave in after stopping at this floor: toward its next waiting call, or none.
+     *
+     * @param floor the floor the car stopped at
+     * @return BusCodes.DIR_UP, BusCodes.DIR_DOWN or BusCodes.DIR_IDLE
+     */
+    private int leavingDirection(int floor) {
+        Integer next = pendingFloors.peekFirst();
+        if (next == null || next == floor) {
+            return BusCodes.DIR_IDLE;
+        }
+        return next > floor ? BusCodes.DIR_UP : BusCodes.DIR_DOWN;
+    }
+
     private void publishChanges() {
         boolean fault = limitTripped();
         if (fault != lastFault) {
@@ -248,6 +262,13 @@ public class BusCabinGateway {
             return;
         }
         int status = (travelling ? 0 : 1) * 1000 + floor * 10 + direction;   //one number that changes when anything we report changes
+
+        // ARRIVAL_CHIME: when the car goes from moving to stopped and level at a floor. The panels play the ding.
+        boolean wasTravelling = lastStatus >= 0 && lastStatus < 1000;
+        if (!travelling && wasTravelling) {
+            bus.publish(Message.arrivalChime(elevator, floor, leavingDirection(floor)));
+        }
+
         long now = System.nanoTime();
         if (status != lastStatus || now - lastStatusTime >= STATUS_REPEAT_NANOS) {
             bus.publish(Message.ofPayload(BusCodes.CABIN_STATUS, elevator, travelling ? 0 : 1, floor, direction));
