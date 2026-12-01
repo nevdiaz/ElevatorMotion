@@ -27,6 +27,9 @@ public class BusCabinGateway {
     private final ArrayDeque<Integer> pendingFloors = new ArrayDeque<>();
     private boolean fireMode = false;   //true from a fire alert until the key is turned
     private boolean fireDoorsOpen = false;  //true once we have told the doors to open at floor 1 during a fire
+    private boolean outOfService = false;   //true after the command center takes this car out of service
+    private long lastServiceTime = 0;       //System.nanoTime() of the last SERVICE_STATUS
+    private boolean serviceAnnounced = false;
     private boolean lastFault = false;  //false = no fault announced
     private int lastAlignment = -1;     //-1 = nothing announced yet
     private int lastStatus = -1;          //-1 = nothing announced yet
@@ -59,6 +62,24 @@ public class BusCabinGateway {
         }
         bus.subscribe(BusCodes.FIRE, BusCodes.ALL);     //building-wide, subtopic 0
         bus.subscribe(BusCodes.KEY, elevator);
+        bus.subscribe(BusCodes.ELEVATOR_COMMAND, elevator);     //command center: take out of / return to service
+    }
+
+    /**
+     * Reads ELEVATOR_COMMAND from the command center. P1 = 0 takes the car out of service: it finishes the trip
+     * it is on, drops the waiting calls and ignores new ones. P1 = 1 puts it back in service.
+     */
+    private void readServiceCommands() {
+        Optional<Message> command = bus.get(BusCodes.ELEVATOR_COMMAND, elevator);
+        while (command.isPresent()) {
+            boolean out = command.get().payload(1) == 0;
+            if (out != outOfService) {
+                System.out.println("Elevator " + elevator + (out ? ": out of service" : ": back in service"));
+                serviceAnnounced = false;   //report the new state right away
+            }
+            outOfService = out;
+            command = bus.get(BusCodes.ELEVATOR_COMMAND, elevator);
+        }
     }
 
     /**
@@ -113,7 +134,7 @@ public class BusCabinGateway {
 
     /** Empty the bus into the waiting queue */
     private void readCalls() {
-        boolean lockedOut = limitTripped() || fireMode;     //a tripped car, or a car in a fire, does not serve calls
+        boolean lockedOut = limitTripped() || fireMode || outOfService;  //a tripped car, a car in a fire, or one out of service does not serve calls
         if (lockedOut) {
             pendingFloors.clear();
         }
@@ -148,6 +169,14 @@ public class BusCabinGateway {
         if (fault != lastFault) {
             bus.publish(Message.carFault(elevator, fault));
             lastFault = fault;
+        }
+
+        //SERVICE_STATUS: on every change and repeated, so the command center knows the car is alive and can enable its button
+        long nowService = System.nanoTime();
+        if (!serviceAnnounced || nowService - lastServiceTime >= STATUS_REPEAT_NANOS) {
+            bus.publish(Message.serviceStatus(elevator, !outOfService));
+            serviceAnnounced = true;
+            lastServiceTime = nowService;
         }
 
         //ALIGN: the sensors at the ends of the shaft. Bottom is the floor 1 zone and top is the floor 10 zone.
@@ -195,6 +224,7 @@ public class BusCabinGateway {
     /** Updates the component for the current simulation step.*/
     public void update() {
         readFireAndKey();
+        readServiceCommands();
         readCalls();
         publishChanges(); //report the car's state first so a finished trip shows as stopped
         startNextCall(); //only then start the next queued call
