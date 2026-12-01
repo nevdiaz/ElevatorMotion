@@ -73,8 +73,14 @@ public final class SoftwareBusManager implements Manager {
         try {
             if (socket == null) connect();
             if (stopped) return;
-            if (api.fireTest()) outgoing.add(Message.fire(true));
-            if (api.fireReset()) outgoing.add(Message.fire(false));
+
+            boolean resetPressed = api.fireReset();
+
+            if (resetPressed) {
+                System.out.println("COMMAND CENTER: publishing FIRE RESET");
+                outgoing.add(Message.fire(false));
+            }
+
             for (int id = 1; id <= CommandCenterApi.ELEVATORS; id++) {
                 if (api.takeOutOfService(id)) outgoing.add(Message.elevatorCommand(id, false));
                 if (api.returnToService(id)) outgoing.add(Message.elevatorCommand(id, true));

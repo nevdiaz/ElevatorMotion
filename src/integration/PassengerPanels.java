@@ -193,8 +193,11 @@ public final class PassengerPanels {
                 if (validCar) carPanels[car].ding();
             }
             case Topics.FIRE -> {
+                System.out.println("PASSENGER PANELS: received FIRE = " + m.flag(1));
+
                 applyingBusFire = true;   // so the panels' alarm handler does not publish it back
-                for (int f = 1; f <= FLOORS; f++) floorPanels[f].setAlarmOn(m.flag(1));
+                for (int f = 1; f <= FLOORS; f++){
+                    floorPanels[f].setAlarmOn(m.flag(1));}
                 applyingBusFire = false;
             }
             default -> { }
