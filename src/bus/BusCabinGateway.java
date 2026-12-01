@@ -30,6 +30,8 @@ public class BusCabinGateway {
     private boolean outOfService = false;   //true after the command center takes this car out of service
     private long lastServiceTime = 0;       //System.nanoTime() of the last SERVICE_STATUS
     private boolean serviceAnnounced = false;
+    private boolean doorBlocked = false; // latest DOOR_STATUS: something is in the doorway
+    private boolean doorOverweight = false; // latest DOOR_STATUS: the car is overloaded
     private boolean lastFault = false;  //false = no fault announced
     private int lastAlignment = -1;     //-1 = nothing announced yet
     private int lastStatus = -1;          //-1 = nothing announced yet
@@ -63,6 +65,27 @@ public class BusCabinGateway {
         bus.subscribe(BusCodes.FIRE, BusCodes.ALL);     //building-wide, subtopic 0
         bus.subscribe(BusCodes.KEY, elevator);
         bus.subscribe(BusCodes.ELEVATOR_COMMAND, elevator);     //command center: take out of / return to service
+        bus.subscribe(BusCodes.DOOR_STATUS, elevator);          //our door: blocked or overloaded keeps the car where it is
+    }
+
+    /**
+     * Reads DOOR_STATUS from this car's door and keeps the latest values. P3 = 1 means something is in the
+     * doorway and P4 = 1 means the car is overloaded. Either one keeps the car from starting a trip.
+     */
+    private void readDoorStatus() {
+        Optional<Message> status = bus.get(BusCodes.DOOR_STATUS, elevator);
+        while (status.isPresent()) {
+            boolean blocked = status.get().payload(3) == 1;
+            boolean overweight = status.get().payload(4) == 1;
+            if (blocked != doorBlocked || overweight != doorOverweight) {
+                System.out.println("Elevator " + elevator + (blocked || overweight
+                        ? ": waiting, door " + (blocked ? "blocked" : "") + (blocked && overweight ? " and " : "") + (overweight ? "overloaded" : "")
+                        : ": door clear"));
+            }
+            doorBlocked = blocked;
+            doorOverweight = overweight;
+            status = bus.get(BusCodes.DOOR_STATUS, elevator);
+        }
     }
 
     /**
@@ -168,6 +191,10 @@ public class BusCabinGateway {
         if (pendingFloors.isEmpty() || trip.isTripActive() || motion.isMoving()) {
             return;
         }
+        // blocked or overloaded door keeps the car here and the call waits until the door is clear
+        if (doorBlocked || doorOverweight) {
+            return;
+        }
         trip.goToFloor(pendingFloors.pollFirst());
     }
 
@@ -233,6 +260,7 @@ public class BusCabinGateway {
     public void update() {
         readFireAndKey();
         readServiceCommands();
+        readDoorStatus();
         readCalls();
         publishChanges(); //report the car's state first so a finished trip shows as stopped
         startNextCall(); //only then start the next queued call
