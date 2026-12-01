@@ -79,6 +79,14 @@ public final class SoftwareBusManager implements Manager {
             if (resetPressed) {
                 System.out.println("COMMAND CENTER: publishing FIRE RESET");
                 outgoing.add(Message.fire(false));
+                api.setFireStatus(FireStatus.NORMAL);
+            }
+
+            boolean fireTestPressed = api.fireTest();
+
+            if (fireTestPressed) {
+                System.out.println("COMMAND CENTER: publishing FIRE TEST");
+                outgoing.add(Message.fire(true));
             }
 
             for (int id = 1; id <= CommandCenterApi.ELEVATORS; id++) {
