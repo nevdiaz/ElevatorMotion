@@ -31,6 +31,7 @@ public class BusCabinGatewayChecks {
         faultChecks();
         fireChecks();
         doorHoldChecks();
+        chimeChecks();
 
         System.out.println(checksRun + " checks run, " + checksFailed + " failed");
         if (checksFailed > 0) {
@@ -60,6 +61,7 @@ public class BusCabinGatewayChecks {
             monitor.subscribe(BusCodes.ALIGN, BusCodes.ELEVATOR_1);
             monitor.subscribe(BusCodes.CAR_FAULT, BusCodes.ELEVATOR_1);
             monitor.subscribe(BusCodes.DOOR_COMMAND, BusCodes.ELEVATOR_1);
+            monitor.subscribe(BusCodes.ARRIVAL_CHIME, BusCodes.ELEVATOR_1);
             gateway = new BusCabinGateway(engine, trip, bus.connect(), BusCodes.ELEVATOR_1);
         }
 
@@ -437,6 +439,41 @@ public class BusCabinGatewayChecks {
         rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 4);
         rig.run(1500);
         check(rig.engine.isFloorAligned(4), "another car's blocked door does not hold this car");
+    }
+
+    /** Takes every ARRIVAL_CHIME the monitor has queued, as {floor, leaving direction} pairs. */
+    private static List<List<Integer>> chimes(Rig rig) {
+        List<List<Integer>> out = new ArrayList<>();
+        Optional<Message> m = rig.monitor.get(BusCodes.ARRIVAL_CHIME, BusCodes.ELEVATOR_1);
+        while (m.isPresent()) {
+            out.add(List.of(m.get().payload(1), m.get().payload(2)));
+            m = rig.monitor.get(BusCodes.ARRIVAL_CHIME, BusCodes.ELEVATOR_1);
+        }
+        return out;
+    }
+
+    /**
+     * Checks that the car sends one ARRIVAL_CHIME each time it stops at a floor, and none while parked or moving.
+     */
+    private static void chimeChecks() {
+        Rig rig = new Rig();
+        rig.run(200);
+        check(chimes(rig).isEmpty(), "a car parked since start-up does not chime");
+
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 4);
+        rig.run(100);
+        check(rig.engine.isMoving() && chimes(rig).isEmpty(), "no chime while the car is still travelling");
+        rig.run(1500);
+        check(chimes(rig).equals(List.of(List.of(4, BusCodes.DIR_IDLE))),
+                "one chime at floor 4, leaving in no direction");
+        rig.run(1500);
+        check(chimes(rig).isEmpty(), "no more chimes while it stays parked");
+
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 7);
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 2);
+        rig.run(4000);
+        check(chimes(rig).equals(List.of(List.of(7, BusCodes.DIR_DOWN), List.of(2, BusCodes.DIR_IDLE))),
+                "chimes at 7 (leaving down toward 2) and then at 2");
     }
 
     private static void check(boolean condition, String message) {
