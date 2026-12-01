@@ -53,16 +53,20 @@ public class ControlCenterManager {
     }
 
     private void HandleRequestQueues(State s, State prev) {
-        if (s.Fire()) return;
-        for (int floor : s.UpRequests()) {
-            if (prev != null && prev.UpRequests().contains(floor)) continue;
-            elevatorQueues.get(GetClosestUpElevator(s, floor)).add(floor);
-        }
-        for (int floor : s.DownRequests()) {
-            if (prev != null && prev.DownRequests().contains(floor)) continue;
-            elevatorQueues.get(GetClosestDownElevator(s, floor)).add(floor);
+        if (!s.Fire()) {
+            for (int floor : s.UpRequests()) {
+                if (prev != null && prev.UpRequests().contains(floor)) continue;
+                elevatorQueues.get(GetClosestUpElevator(s, floor)).add(floor);
+            }
+            for (int floor : s.DownRequests()) {
+                if (prev != null && prev.DownRequests().contains(floor)) continue;
+                elevatorQueues.get(GetClosestDownElevator(s, floor)).add(floor);
+            }
         }
         for (int i = 0; i < numElevators; i++) {
+
+            if (s.Fire() && !s.KeysOn()[i]) continue;
+
             for (int floor : s.CabinRequests().get(i)) {
                 if (prev != null && prev.CabinRequests().get(i).contains(floor)) continue;
                 elevatorQueues.get(i).add(floor);

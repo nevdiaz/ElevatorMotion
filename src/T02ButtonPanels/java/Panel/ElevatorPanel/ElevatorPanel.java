@@ -6,6 +6,7 @@ import T02ButtonPanels.java.Panel.SoundEffects;
 import javafx.scene.Node;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * The panel for one elevator car. Holds the state and the behavior of the panel.
@@ -18,6 +19,7 @@ public class ElevatorPanel {
     private final boolean[] floorButtonPressed = new boolean[MAX_FLOOR];
     private boolean keyInserted;
     private boolean buzzerOn;
+    private Consumer<Boolean> keyHandler = inserted -> {};
 
     public ElevatorPanel(int elevatorNum) {
         if (elevatorNum < 1) throw new IllegalArgumentException("Elevator number must be positive.");
@@ -50,10 +52,15 @@ public class ElevatorPanel {
         gui.setFloorButtonStatus(floorNum, false);
     }
 
+    public void setKeyHandler(Consumer<Boolean> handler) {
+        keyHandler = Objects.requireNonNull(handler);
+    }
+
     // change the status of the key
     public void setKeyInserted(boolean inserted) {
         keyInserted = inserted;
         gui.setKeyInserted(inserted);
+        keyHandler.accept(inserted);
     }
 
     // play the ding sound for door opening

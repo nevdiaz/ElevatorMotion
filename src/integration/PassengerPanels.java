@@ -56,9 +56,15 @@ public final class PassengerPanels {
     /** Builds the panels. Call on the JavaFX thread. */
     public PassengerPanels() {
         for (int e = 1; e <= CARS; e++) {
+            final int elevator = e;
             ElevatorPanel panel = new ElevatorPanel(e);
             panel.updateFloorDisplay(1);
             panel.updateDirDisplay(Direction.IDLE);
+            panel.setKeyHandler(on -> {
+                System.out.println("PASSENGER PANELS: Elevator "
+                        + elevator + " key = " + on);
+                publish(Message.key(elevator, on));
+            });
             carPanels[e] = panel;
         }
         for (int f = 1; f <= FLOORS; f++) {
