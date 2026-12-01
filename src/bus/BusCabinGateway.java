@@ -15,7 +15,7 @@ public class BusCabinGateway {
 
     //The topics that ask this cabin to go to a floor. All three carry the floor in payload byte 1.
     //We have no doors, so GOTO (keep doors closed) and SERVICE (open doors) are treated like CABIN_CALL.
-    private static final int[] CALL_TOPICS = {BusCodes.CABIN_CALL, BusCodes.GOTO, BusCodes.SERVICE};
+    private static final int[] CALL_TOPICS = {BusCodes.GOTO, BusCodes.SERVICE};
 
     //How often CABIN_STATUS is repeated while nothing changes. The command center calls a car stale after 5 s.
     private static final long STATUS_REPEAT_NANOS = 1_000_000_000L;

@@ -1,9 +1,13 @@
 
+import T03ControlCenter.*;
+import Utilities.Message;
+import Utilities.Topics;
 import api.Direction;
 import api.ShaftSpec;
 import assembly.CabinAssembly;
 import assembly.CabinRunner;
 import bus.BusCodes;
+import bus.BusMessageDispatcher;
 import bus.BusSource;
 import commandcenter.CommandCenterView;
 import gui.CabinView;
@@ -20,7 +24,8 @@ import javafx.stage.Stage;
 import manager.FloorSequencer;
 import manager.SimulationManager;
 import sim.MotionEngine;
-
+import commandcenter.Manager;
+import commandcenter.SoftwareBusManager;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,6 +59,35 @@ public class Main extends Application {
         );
 
         System.out.println("Bus: " + bus.describe());
+        StateBuilder stateBuilder = new StateBuilder();
+        LatestState latestState = new LatestState();
+        OutgoingMessages outgoingMessages = new OutgoingMessages();
+
+        ControlCenterManager scheduler =
+                new ControlCenterManager(latestState, outgoingMessages);
+
+        BusMessageDispatcher schedulerBus = bus.open();
+        schedulerBus.subscribe(Topics.FIRE, Topics.ALL);
+
+        for (int elevator = 1; elevator <= 4; elevator++) {
+            schedulerBus.subscribe(Topics.KEY, elevator);
+            schedulerBus.subscribe(Topics.CABIN_STATUS, elevator);
+            schedulerBus.subscribe(Topics.CABIN_CALL, elevator);
+        }
+
+        schedulerBus.subscribe(Topics.UP_CALL, Topics.NONE);
+        schedulerBus.subscribe(Topics.DOWN_CALL, Topics.NONE);
+
+        Thread schedulerThread = new Thread(() -> {
+            try {
+                scheduler.run();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "control-center-scheduler");
+
+        schedulerThread.setDaemon(true);
+        schedulerThread.start();
 
         List<CabinAssembly> cars = new ArrayList<>();
         List<CabinView> views = new ArrayList<>();
@@ -108,6 +142,36 @@ public class Main extends Application {
 
         elevators.startDoors();
         CommandCenterView commandCenterView = new CommandCenterView();
+        Manager commandCenterManager =
+                new SoftwareBusManager("localhost", 6000);
+
+        commandCenterManager.start(commandCenterView);
+
+        Thread schedulerBusThread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    updateControlCenterState(schedulerBus, stateBuilder);
+
+                    if (stateBuilder.isDirty()) {
+                        latestState.UpdateState(stateBuilder.BuildNewState());
+                    }
+
+                    sendControlCenterMessages(
+                            schedulerBus,
+                            outgoingMessages,
+                            stateBuilder
+                    );
+
+                    Thread.sleep(100);
+
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }, "control-center-bus");
+
+        schedulerBusThread.setDaemon(true);
+        schedulerBusThread.start();
 
         IntegratedDisplay display = new IntegratedDisplay(
                 elevators,
@@ -195,10 +259,99 @@ public class Main extends Application {
             runners.forEach(CabinRunner::stop);
             passengerPanels.stop();
             elevators.stop();
+            schedulerBusThread.interrupt();
+            schedulerThread.interrupt();
+            commandCenterManager.stop();
             bus.close();
         });
 
         runners.forEach(CabinRunner::start);
+    }
+
+    private static void updateControlCenterState(
+            BusMessageDispatcher bus,
+            StateBuilder sb
+    ) {
+        var message = bus.get(Topics.FIRE, Topics.ALL);
+        while (message.isPresent()) {
+            sb.setFire(message.get().flag(1));
+            message = bus.get(Topics.FIRE, Topics.ALL);
+        }
+
+        for (int elevator = 1; elevator <= 4; elevator++) {
+            int index = elevator - 1;
+
+            message = bus.get(Topics.KEY, elevator);
+            while (message.isPresent()) {
+                sb.setKey(index, message.get().flag(1));
+                message = bus.get(Topics.KEY, elevator);
+            }
+
+            message = bus.get(Topics.CABIN_STATUS, elevator);
+            while (message.isPresent()) {
+                sb.AddStopped(index, message.get().flag(1));
+                sb.AddCabinLocation(index, message.get().payload(2));
+                sb.AddCabinDirection(index, message.get().payload(3));
+                message = bus.get(Topics.CABIN_STATUS, elevator);
+            }
+
+            message = bus.get(Topics.CABIN_CALL, elevator);
+            while (message.isPresent()) {
+                sb.AddCabinRequest(index, message.get().payload(1));
+                message = bus.get(Topics.CABIN_CALL, elevator);
+            }
+        }
+
+        message = bus.get(Topics.UP_CALL, Topics.NONE);
+        while (message.isPresent()) {
+            sb.AddUpRequest(message.get().payload(1));
+            message = bus.get(Topics.UP_CALL, Topics.NONE);
+        }
+
+        message = bus.get(Topics.DOWN_CALL, Topics.NONE);
+        while (message.isPresent()) {
+            sb.AddDownRequest(message.get().payload(1));
+            message = bus.get(Topics.DOWN_CALL, Topics.NONE);
+        }
+    }
+
+    private static void sendControlCenterMessages(
+            BusMessageDispatcher bus,
+            OutgoingMessages outgoing,
+            StateBuilder sb
+    ) {
+        ReturnMessages message;
+
+        while ((message = outgoing.poll()) != null) {
+            switch (message) {
+                case ReturnMessages.GOTO g ->
+                        bus.publish(Message.gotoFloor(
+                                g.ElevatorNum() + 1, g.FloorNum()
+                        ));
+
+                case ReturnMessages.ServiceFloor s ->
+
+                        bus.publish(Message.service(
+                                s.ElevatorNum() + 1, s.FloorNum()
+                        ));
+
+                case ReturnMessages.ClearRequest c -> {
+                    bus.publish(Message.clearRequest(
+                            c.FloorNum(), c.Direction()
+                    ));
+                    sb.RemoveHallRequest(c.FloorNum(), c.Direction());
+                }
+
+                case ReturnMessages.ClearButtons b -> {
+                    bus.publish(Message.clearButtons(
+                            b.ElevatorNum() + 1, b.ButtonNum()
+                    ));
+                    sb.RemoveCabinRequest(
+                            b.ElevatorNum(), b.ButtonNum()
+                    );
+                }
+            }
+        }
     }
 
     public static void main(String[] args) {
