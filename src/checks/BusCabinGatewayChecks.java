@@ -30,6 +30,7 @@ public class BusCabinGatewayChecks {
         constructorChecks();
         faultChecks();
         fireChecks();
+        doorHoldChecks();
 
         System.out.println(checksRun + " checks run, " + checksFailed + " failed");
         if (checksFailed > 0) {
@@ -406,6 +407,38 @@ public class BusCabinGatewayChecks {
      * @param condition condition that must be true for the check to pass
      * @param message description printed when the check fails
      */
+
+    /**
+     * Checks that a blocked or overloaded door keeps the car from leaving, and that the car goes once the door is clear.
+     */
+    private static void doorHoldChecks() {
+        Rig rig = new Rig();
+        rig.run(1);
+
+        rig.center.publish(Message.doorStatus(BusCodes.ELEVATOR_1, false, true, true, false));     // something in the doorway
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 6);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(1), "a blocked door keeps the car at its floor");
+
+        rig.center.publish(Message.doorStatus(BusCodes.ELEVATOR_1, false, true, false, false));    // doorway clear
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(6), "the waiting call is served once the door is clear");
+
+        rig.center.publish(Message.doorStatus(BusCodes.ELEVATOR_1, false, true, false, true));     // overloaded
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 2);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(6), "an overloaded car stays at its floor");
+
+        rig.center.publish(Message.doorStatus(BusCodes.ELEVATOR_1, false, true, false, false));    // load reduced
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(2), "the car leaves once the load is reduced");
+
+        rig.center.publish(Message.doorStatus(BusCodes.ELEVATOR_2, false, true, true, true));      // another car's door
+        rig.send(BusCodes.SERVICE, BusCodes.ELEVATOR_1, 4);
+        rig.run(1500);
+        check(rig.engine.isFloorAligned(4), "another car's blocked door does not hold this car");
+    }
+
     private static void check(boolean condition, String message) {
         checksRun++;
         if (!condition) {
