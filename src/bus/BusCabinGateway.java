@@ -96,6 +96,14 @@ public class BusCabinGateway {
                 }
                 fireMode = true;
                 pendingFloors.clear();      //the waiting calls are dropped
+            } else if (fireMode) {
+                //FIRE with P1 = 0 is the fire alarm reset: back to normal service, like turning the key
+                fireMode = false;
+                System.out.println("Elevator " + elevator + ": fire alarm reset, back in service");
+                if (fireDoorsOpen) {
+                    bus.publish(Message.doorCommand(elevator, false)); // all clear: let the doors close again
+                    fireDoorsOpen = false;
+                }
             }
             fire = bus.get(BusCodes.FIRE, BusCodes.ALL);
         }
