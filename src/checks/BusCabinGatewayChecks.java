@@ -327,13 +327,15 @@ public class BusCabinGatewayChecks {
         check(rig.engine.isFloorAligned(1), "calls are ignored during a fire");
 
         rig.send(BusCodes.FIRE, BusCodes.ALL, 0);
-        rig.run(100);
-        check(rig.engine.isFloorAligned(1) && rig.firstBytes(BusCodes.DOOR_COMMAND).isEmpty(),
-                "a fire reset does not close the doors or release the car");
+        rig.run(5);
+        check(rig.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(0)), "a fire reset tells the doors to close");
         rig.call(BusCodes.ELEVATOR_1, 7);
         rig.run(1500);
-        check(rig.engine.isFloorAligned(1), "calls are still ignored after a fire reset");
+        check(rig.engine.isFloorAligned(7), "after a fire reset the car serves calls again");
 
+        rig.send(BusCodes.FIRE, BusCodes.ALL, 1); // a second fire, this time ended with the key
+        rig.run(3000);
+        rig.firstBytes(BusCodes.DOOR_COMMAND);
         rig.send(BusCodes.KEY, BusCodes.ELEVATOR_1, 1);
         rig.run(5);
         check(rig.firstBytes(BusCodes.DOOR_COMMAND).equals(List.of(0)), "turning the key tells the doors to close");
