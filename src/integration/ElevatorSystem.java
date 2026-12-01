@@ -15,6 +15,7 @@ import bus.BusMessageDispatcher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ElevatorSystem {
 
@@ -48,6 +49,8 @@ public final class ElevatorSystem {
         for (int carId = 1; carId <= CARS; carId++) {
 
             DoorTwin twin = new DoorTwin(carId);
+            // Team 1 door has no load sensor, so the Overload switch is kept here and added to its DOOR_STATUS
+            AtomicBoolean overweight = new AtomicBoolean(false);
 
             DoorManager manager = new DoorManager(
                     twin,
@@ -60,13 +63,14 @@ public final class ElevatorSystem {
             DoorBusWorker worker = new DoorBusWorker(
                     manager,
                     connection,
-                    carId
+                    carId,
+                    overweight
             );
 
             doors.add(twin);
             doorManagers.add(manager);
             doorConnections.add(worker);
-            doorViews.add(createDoorView(twin));
+            doorViews.add(createDoorView(twin, overweight));
 
             manager.start();
             worker.start();
@@ -91,7 +95,7 @@ public final class ElevatorSystem {
         doors.forEach(DoorTwin::stop);
     }
 
-    private static DoorView createDoorView(DoorTwin twin) {
+    private static DoorView createDoorView(DoorTwin twin, AtomicBoolean overweight) {
         return new DoorView() {
 
             @Override
@@ -106,7 +110,7 @@ public final class ElevatorSystem {
 
             @Override
             public boolean overweight() {
-                return false;
+                return overweight.get();
             }
 
             @Override
@@ -115,13 +119,13 @@ public final class ElevatorSystem {
             }
 
             @Override
-            public void setOverweight(boolean overweight) {
-                // Team 01's current DoorTwin does not implement a load sensor.
+            public void setOverweight(boolean on) {
+                overweight.set(on);     //goes out in the door's next DOOR_STATUS (it repeats every 0.5 s)
             }
 
             @Override
             public boolean overweightSupported() {
-                return false;
+                return true;
             }
         };
     }
@@ -136,6 +140,7 @@ public final class ElevatorSystem {
         private final DoorManager manager;
         private final BusMessageDispatcher connection;
         private final int carId;
+        private final AtomicBoolean overweight;
 
         private Thread poller;
         private volatile boolean running;
@@ -143,11 +148,13 @@ public final class ElevatorSystem {
         DoorBusWorker(
                 DoorManager manager,
                 BusMessageDispatcher connection,
-                int carId) {
+                int carId,
+                AtomicBoolean overweight) {
 
             this.manager = manager;
             this.connection = connection;
             this.carId = carId;
+            this.overweight = overweight;
         }
 
         void start() {
@@ -156,6 +163,11 @@ public final class ElevatorSystem {
             manager.attach(new DoorBus.Link() {
                 @Override
                 public void send(Message message) {
+                    //Team 1 door always reports "not overweight". Fill in P4 from the Overload switch
+                    if (message.topic() == Topics.DOOR_STATUS && overweight.get()) {
+                        message = Message.doorStatus(carId, message.payload(1) == 1, message.payload(2) == 1,
+                                message.payload(3) == 1, true);
+                    }
                     connection.publish(message);
                 }
             });
